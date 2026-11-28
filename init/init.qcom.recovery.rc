@@ -8,3 +8,9 @@ on init
     # The dwc3 controller often registers later, which leaves the gadget
     # unbound and adb/sideload unavailable or flaky. Name it explicitly.
     setprop sys.usb.controller a800000.dwc3
+    # The KEY2 bootloader reports verifiedbootstate=green even when unlocked
+    # and recovery cannot show an authorization prompt, so adbd waited for
+    # a key nobody could accept ("unauthorized") until Enable ADB was used.
+    # Run recovery adbd without authorization from the start, as Enable ADB
+    # does. adbd honours this only on debuggable (userdebug/eng) builds.
+    setprop ro.adb.secure.recovery 0
