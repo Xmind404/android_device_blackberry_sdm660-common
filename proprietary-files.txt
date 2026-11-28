@@ -216,10 +216,6 @@ vendor/etc/gps.prop|da39a3ee5e6b4b0d3255bfef95601890afd80709
 vendor/etc/xtra_single_boot.conf|98faf411f0a7c40b26191209f1143bb2a5a5f8c6
 
 # Gatekeeper
-vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti
-vendor/etc/init/android.hardware.gatekeeper@1.0-service-qti.rc
-vendor/lib/hw/android.hardware.gatekeeper@1.0-impl-qti.so
-vendor/lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so
 
 # Graphics - ASUS Linux 4.19 / gfx-adreno.lnx.1.0.r155-rel
 vendor/lib/egl/eglSubDriverAndroid.so|501f7cf3ec55d4ded5f5921e4fe0a0822d077d46
@@ -312,10 +308,6 @@ vendor/firmware/leia_pm4_470.fw
 vendor/bin/trace_util
 
 # Keymaster (QTI)
-vendor/bin/hw/android.hardware.keymaster@3.0-service-qti
-vendor/etc/init/android.hardware.keymaster@3.0-service-qti.rc
-vendor/lib/hw/android.hardware.keymaster@3.0-impl-qti.so
-vendor/lib64/hw/android.hardware.keymaster@3.0-impl-qti.so
 
 # Keymaster
 vendor/lib/libkeymasterdeviceutils.so

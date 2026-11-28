@@ -51,3 +51,7 @@
 
 # QTI A2DP trial
 /vendor/bt_firmware/image(/.*)? u:object_r:bt_firmware_file:s0
+
+# AOSP software KeyMint and Gatekeeper
+/(vendor|system/vendor)/bin/hw/android\.hardware\.security\.keymint-service\.nonsecure  u:object_r:hal_keymint_default_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.gatekeeper@1\.0-service\.software    u:object_r:hal_gatekeeper_default_exec:s0

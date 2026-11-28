@@ -183,9 +183,14 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(COMMON_PATH)/init/init.host_dt2w.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.host_dt2w.rc
 
-# Gatekeeper
+# Keymaster / Gatekeeper
+# The QTI Keymaster 3.0 and Gatekeeper TAs depend on per-device provisioning
+# data in persist and on BlackBerry's attestation certificates, which are no
+# longer usable on this device. Use the AOSP software KeyMint and Gatekeeper
+# instead (no hardware-backed keys or attestation).
 PRODUCT_PACKAGES += \
-    android.hardware.gatekeeper@1.0.vendor
+    android.hardware.gatekeeper@1.0-service.software \
+    android.hardware.security.keymint-service.nonsecure
 
 # Vibrator - QTI haptics HAL for the kernel 4.19 input FF interface.
 # The product configuration also excludes haptic input devices from
