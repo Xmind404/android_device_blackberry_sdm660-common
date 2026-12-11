@@ -20,6 +20,7 @@ package org.lineageos.settings.doze;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.SensorManager;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.UserHandle;
@@ -29,6 +30,7 @@ import android.util.Log;
 import androidx.preference.PreferenceManager;
 
 import static android.provider.Settings.Secure.DOZE_ENABLED;
+import static android.provider.Settings.Secure.DOZE_PICK_UP_GESTURE;
 
 public final class Utils {
 
@@ -56,11 +58,25 @@ public final class Utils {
     }
 
     protected static void checkDozeService(Context context) {
-        if (isDozeEnabled(context) && sensorsEnabled(context)) {
+        // With a pick up sensor the service always runs: "Lift to check phone" is toggled in
+        // the system settings, which don't tell us when it changes, so it checks the setting
+        // whenever the screen turns off.
+        if ((isDozeEnabled(context) && sensorsEnabled(context))
+                || hasPickUpSensor(context)) {
             startService(context);
         } else {
             stopService(context);
         }
+    }
+
+    protected static boolean hasPickUpSensor(Context context) {
+        return PickupSensor.findSensor(context.getSystemService(SensorManager.class)) != null;
+    }
+
+    /** Whether "Lift to check phone" is on in Settings > Display > Lock screen. */
+    protected static boolean isPickUpEnabled(Context context) {
+        return Settings.Secure.getIntForUser(context.getContentResolver(),
+                DOZE_PICK_UP_GESTURE, 1, UserHandle.USER_CURRENT) != 0;
     }
 
     protected static boolean getProxCheckBeforePulse(Context context) {
