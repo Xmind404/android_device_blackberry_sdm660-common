@@ -15,6 +15,9 @@ genfscon sysfs /devices/soc/c175000.i2c/i2c-1/1-0030/leds/button-backlight/brigh
 # Touch nav buttons
 genfscon sysfs /devices/virtual/tp_device/tp_button/button_enable                           u:object_r:sysfs_touch_nav_buttons:s0
 
+# Vibrator
+genfscon sysfs /devices/virtual/timed_output/vibrator/vmax_mv                                u:object_r:sysfs_vibrator:s0
+
 # Touch keypad
 genfscon sysfs /devices/soc/c175000.i2c/i2c-1/1-0020/input/input1 u:object_r:sysfs_touch_keypad:s0
 

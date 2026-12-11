@@ -200,6 +200,11 @@
     <!-- Enable system navigation keys. -->
     <bool name="config_supportSystemNavigationKeys">false</bool>
 
+    <!-- Default amplitude of vibrations that don't set one. The vibrator HAL maps full
+         amplitude to 2320 mV, 191 (0.75) gives the stock 1740 mV and leaves headroom for
+         the higher vibration intensity levels. -->
+    <integer name="config_defaultVibrationAmplitude">191</integer>
+
     <!-- Vibrator pattern for feedback about touching a virtual key -->
     <integer-array name="config_virtualKeyVibePattern">
         <item>125</item>
