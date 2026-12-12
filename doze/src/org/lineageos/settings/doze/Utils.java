@@ -70,7 +70,7 @@ public final class Utils {
     }
 
     protected static boolean hasPickUpSensor(Context context) {
-        return PickupSensor.findSensor(context.getSystemService(SensorManager.class)) != null;
+        return PickupSensor.isSupported(context.getSystemService(SensorManager.class));
     }
 
     /** Whether "Lift to check phone" is on in Settings > Display > Lock screen. */
@@ -106,10 +106,14 @@ public final class Utils {
             PowerManager powerManager = context.getSystemService(PowerManager.class);
             powerManager.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE, TAG);
         } else {
-            if (DEBUG) Log.d(TAG, "Launch doze pulse");
-            context.sendBroadcastAsUser(
-                    new Intent(DOZE_INTENT), new UserHandle(UserHandle.USER_CURRENT));
+            launchDozePulse(context);
         }
+    }
+
+    protected static void launchDozePulse(Context context) {
+        if (DEBUG) Log.d(TAG, "Launch doze pulse");
+        context.sendBroadcastAsUser(
+                new Intent(DOZE_INTENT), new UserHandle(UserHandle.USER_CURRENT));
     }
 
     protected static boolean isGestureEnabled(Context context, String gesture) {
