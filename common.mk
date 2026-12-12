@@ -27,7 +27,8 @@ $(call inherit-product, hardware/qcom-caf/common/common.mk)
 
 # Overlays
 DEVICE_PACKAGE_OVERLAYS += \
-    $(COMMON_PATH)/overlay
+    $(COMMON_PATH)/overlay \
+    $(COMMON_PATH)/overlay-no-rro
 
 # Permissions
 PRODUCT_COPY_FILES += \
@@ -269,6 +270,7 @@ PRODUCT_PACKAGES += \
 
 # Overlays
 PRODUCT_ENFORCE_RRO_TARGETS += *
+PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += $(COMMON_PATH)/overlay-no-rro
 
 PRODUCT_PACKAGES += \
     Sdm660CarrierConfigOverlay \
