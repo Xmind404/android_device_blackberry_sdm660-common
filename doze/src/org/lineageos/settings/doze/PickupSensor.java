@@ -35,8 +35,8 @@ import java.util.List;
  *
  * Wake-up motion sensors, which run on the sensor hub while the phone sleeps, tell that the phone
  * started to move. The accelerometer is then read for a moment to find out whether the phone was
- * brought to a position in which the user looks at the screen. If so, the ambient display is
- * pulsed, the screen is never fully woken up.
+ * brought to a position in which the user looks at the screen. If so, and if the proximity sensor
+ * isn't covered, the ambient display is pulsed, the screen is never fully woken up.
  *
  * To debug: adb shell setprop log.tag.PickupSensor DEBUG
  */
@@ -45,16 +45,19 @@ public class PickupSensor {
     private static final String TAG = "PickupSensor";
 
     // Absolute motion detector of the Qualcomm sensor hub, reports when the phone starts and stops
-    // moving. There's a wake-up and a non wake-up version.
+    // moving. It only wakes up the phone thanks to the sensors.ssc.so fixup in extract-files.py.
     private static final String QTI_AMD_SENSOR_TYPE = "com.qti.sensor.amd";
 
-    // How long the position is watched after a motion event
+    // How long the position is watched after a motion event, and after the phone was last turned
     private static final long CHECK_DURATION_MS = 2500;
-    private static final long WAKE_LOCK_TIMEOUT_MS = CHECK_DURATION_MS + 1000;
-    private static final int ACCEL_PERIOD_US = 20 * 1000;
+    // Limit for a phone that doesn't stop turning
+    private static final long MAX_CHECK_DURATION_MS = 8000;
+    private static final long WAKE_LOCK_TIMEOUT_MS = MAX_CHECK_DURATION_MS + 1000;
+    private static final int ACCEL_PERIOD_US = 10 * 1000;
 
-    // Don't pulse right after the screen turned off, the phone is usually still being put down
-    private static final long ACTIVATION_GRACE_MS = 1000;
+    // Right after the screen turned off the phone is usually still being put down, don't pulse
+    // until it wasn't turned for this long
+    private static final long SETTLE_DURATION_MS = 1000;
     // Minimum time between two pulses
     private static final long MIN_PULSE_INTERVAL_MS = 2000;
 
@@ -64,35 +67,45 @@ public class PickupSensor {
     private static final float MIN_GRAVITY = 8.0f;
     private static final float MAX_GRAVITY = 11.7f;
 
-    // Viewing position, as fractions of the gravity on each axis: the top edge is at least 15
-    // degrees higher than the bottom one, the screen doesn't face the ground and the phone isn't
-    // lying on its side.
-    private static final float MIN_VIEW_Y = 0.25f;
+    // Viewing position, as fractions of the gravity: the phone is tilted by at least 15 degrees
+    // from lying flat, in any direction, but it's not upside down and the screen doesn't face the
+    // ground.
+    private static final float MIN_VIEW_TILT = 0.25f;
+    private static final float MIN_VIEW_Y = -0.3f;
     private static final float MIN_VIEW_Z = -0.1f;
-    private static final float MAX_VIEW_X = 0.5f;
     // Consecutive samples in that position needed
-    private static final int MIN_VIEW_SAMPLES = 6;
+    private static final int MIN_VIEW_SAMPLES = 5;
 
     // Minimum rotation, since the motion event or since the phone was last at rest
     private static final double MIN_START_ANGLE_COS = Math.cos(Math.toRadians(12));
-    private static final double MIN_REST_ANGLE_COS = Math.cos(Math.toRadians(20));
+    private static final double MIN_REST_ANGLE_COS = Math.cos(Math.toRadians(15));
+    // Rotation that shows that the phone is still being turned
+    private static final double MIN_TURN_ANGLE_COS = Math.cos(Math.toRadians(5));
 
     private final Context mContext;
     private final SensorManager mSensorManager;
     private final List<Sensor> mMotionSensors;
     private final Sensor mAccelerometer;
+    private final Sensor mProximity;
     private final PowerManager.WakeLock mWakeLock;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
 
     private boolean mEnabled;
     private boolean mChecking;
+    private boolean mSettling;
     private long mIgnoreUntilMs;
+    private long mCheckEndMs;
+    private long mMaxCheckEndMs;
 
     // Gravity vectors
     private float[] mGravity;
     private float[] mStartGravity;
+    private float[] mTurnGravity;
     private float[] mRestGravity;
     private int mViewSamples;
+
+    // Null until the sensor reports
+    private Boolean mProximityNear;
 
     private final SensorEventListener mMotionListener = new SensorEventListener() {
         @Override
@@ -121,13 +134,26 @@ public class PickupSensor {
         }
     };
 
-    private final Runnable mStopCheckRunnable = this::stopCheck;
+    private final SensorEventListener mProximityListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            mProximityNear = event.values[0] < event.sensor.getMaximumRange();
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+            /* Empty */
+        }
+    };
+
+    private final Runnable mCheckTimeoutRunnable = this::onCheckTimeout;
 
     public PickupSensor(Context context) {
         mContext = context;
         mSensorManager = context.getSystemService(SensorManager.class);
         mMotionSensors = findMotionSensors(mSensorManager);
         mAccelerometer = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        mProximity = mSensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
         mWakeLock = context.getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG + ":check");
         mWakeLock.setReferenceCounted(false);
@@ -168,17 +194,45 @@ public class PickupSensor {
     }
 
     private void startCheck() {
-        if (!mEnabled || mChecking) {
+        if (!mEnabled) {
+            return;
+        }
+        final long now = SystemClock.elapsedRealtime();
+        if (mChecking) {
+            extendCheck(now);
             return;
         }
         mChecking = true;
         mGravity = null;
         mStartGravity = null;
+        mTurnGravity = null;
         mViewSamples = 0;
+        mProximityNear = null;
+        mMaxCheckEndMs = now + MAX_CHECK_DURATION_MS;
+        extendCheck(now);
         mWakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
         mSensorManager.registerListener(mAccelerometerListener, mAccelerometer, ACCEL_PERIOD_US,
                 mHandler);
-        mHandler.postDelayed(mStopCheckRunnable, CHECK_DURATION_MS);
+        if (mProximity != null) {
+            mSensorManager.registerListener(mProximityListener, mProximity,
+                    SensorManager.SENSOR_DELAY_FASTEST, mHandler);
+        }
+        mHandler.postDelayed(mCheckTimeoutRunnable, mCheckEndMs - now);
+    }
+
+    private void extendCheck(long now) {
+        mCheckEndMs = Math.min(now + (mSettling ? SETTLE_DURATION_MS : CHECK_DURATION_MS),
+                mMaxCheckEndMs);
+    }
+
+    private void onCheckTimeout() {
+        final long remainingMs = mCheckEndMs - SystemClock.elapsedRealtime();
+        if (remainingMs > 0) {
+            // The end was moved in the meantime
+            mHandler.postDelayed(mCheckTimeoutRunnable, remainingMs);
+        } else {
+            stopCheck();
+        }
     }
 
     private void stopCheck() {
@@ -186,8 +240,10 @@ public class PickupSensor {
             return;
         }
         mChecking = false;
-        mHandler.removeCallbacks(mStopCheckRunnable);
+        mSettling = false;
+        mHandler.removeCallbacks(mCheckTimeoutRunnable);
         mSensorManager.unregisterListener(mAccelerometerListener);
+        mSensorManager.unregisterListener(mProximityListener);
         if (mGravity != null) {
             // The next lift is compared to this position
             mRestGravity = mGravity;
@@ -203,34 +259,45 @@ public class PickupSensor {
         if (mGravity == null) {
             mGravity = new float[] { values[0], values[1], values[2] };
             mStartGravity = mGravity.clone();
+            mTurnGravity = mGravity.clone();
             return;
         }
         for (int i = 0; i < 3; i++) {
             mGravity[i] += GRAVITY_ALPHA * (values[i] - mGravity[i]);
         }
 
-        if (!isViewingPosition() || !hasRotated()) {
+        final long now = SystemClock.elapsedRealtime();
+        if (angleCos(mGravity, mTurnGravity) < MIN_TURN_ANGLE_COS) {
+            mTurnGravity = mGravity.clone();
+            extendCheck(now);
+        }
+
+        if (mSettling || !isViewingPosition() || !hasRotated()) {
             mViewSamples = 0;
             return;
         }
 
-        final long now = SystemClock.elapsedRealtime();
         if (++mViewSamples < MIN_VIEW_SAMPLES || now < mIgnoreUntilMs) {
             return;
         }
+        if (Boolean.TRUE.equals(mProximityNear)) {
+            // In a pocket, it may still be taken out
+            return;
+        }
 
-        if (isDebug()) Log.d(TAG, "Picked up");
+        if (isDebug()) Log.d(TAG, "Picked up, proximity near: " + mProximityNear);
         mIgnoreUntilMs = now + MIN_PULSE_INTERVAL_MS;
-        Utils.launchDozePulse(mContext);
+        // SystemUI checks the proximity itself if the sensor didn't report yet
+        Utils.launchDozePulse(mContext, mProximityNear != null /* proximityChecked */);
         stopCheck();
     }
 
     private boolean isViewingPosition() {
         final float norm = norm(mGravity);
         return norm >= MIN_GRAVITY && norm <= MAX_GRAVITY
+                && Math.hypot(mGravity[0], mGravity[1]) >= MIN_VIEW_TILT * norm
                 && mGravity[1] >= MIN_VIEW_Y * norm
-                && mGravity[2] >= MIN_VIEW_Z * norm
-                && Math.abs(mGravity[0]) <= MAX_VIEW_X * norm;
+                && mGravity[2] >= MIN_VIEW_Z * norm;
     }
 
     /** Whether the phone was turned, and not just moved while already in the viewing position. */
@@ -256,7 +323,7 @@ public class PickupSensor {
         if (isDebug()) Log.d(TAG, "Enabling");
         mEnabled = true;
         mRestGravity = null;
-        mIgnoreUntilMs = SystemClock.elapsedRealtime() + ACTIVATION_GRACE_MS;
+        mSettling = true;
         for (Sensor sensor : mMotionSensors) {
             mSensorManager.registerListener(mMotionListener, sensor,
                     SensorManager.SENSOR_DELAY_NORMAL, mHandler);

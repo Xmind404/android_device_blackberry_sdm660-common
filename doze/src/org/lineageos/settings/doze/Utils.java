@@ -42,6 +42,7 @@ public final class Utils {
     private static final String TAG = "DozeUtils";
     private static final boolean DEBUG = false;
     private static final String DOZE_INTENT = "com.android.systemui.doze.pulse";
+    private static final String DOZE_EXTRA_PROXIMITY_CHECKED = "proximity_checked";
 
     protected static final String DOZE_ENABLE = "doze_enable";
 
@@ -111,9 +112,20 @@ public final class Utils {
     }
 
     protected static void launchDozePulse(Context context) {
+        launchDozePulse(context, false /* proximityChecked */);
+    }
+
+    /**
+     * Show the ambient display for a moment.
+     * @param proximityChecked Whether the caller knows that the proximity sensor isn't covered, so
+     *                         that SystemUI doesn't have to wait for it
+     */
+    protected static void launchDozePulse(Context context, boolean proximityChecked) {
         if (DEBUG) Log.d(TAG, "Launch doze pulse");
-        context.sendBroadcastAsUser(
-                new Intent(DOZE_INTENT), new UserHandle(UserHandle.USER_CURRENT));
+        context.sendBroadcastAsUser(new Intent(DOZE_INTENT)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra(DOZE_EXTRA_PROXIMITY_CHECKED, proximityChecked),
+                new UserHandle(UserHandle.USER_CURRENT));
     }
 
     protected static boolean isGestureEnabled(Context context, String gesture) {
