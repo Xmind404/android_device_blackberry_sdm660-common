@@ -63,6 +63,14 @@ blob_fixups: blob_fixups_user_type = {
         .replace_needed('libqdMetaData.so', 'libqdMetaData.system.so'),
     'vendor/etc/izat.conf': blob_fixup()
         .regex_replace('PROCESS_STATE=ENABLED', 'PROCESS_STATE=DISABLED'),
+    # Make the absolute motion detector a wake-up sensor, for "Lift to check phone"
+    'vendor/lib64/sensors.ssc.so': blob_fixup()
+        # AbsoluteMotionDetector(): setFlags(ON_CHANGE) -> setFlags(ON_CHANGE | WAKE_UP)
+        .sig_replace('C1 C7 84 52 41 3F A0 72 E0 03 13 AA 6D F7 FF 97 E1 03 1F 32',
+                     'C1 C7 84 52 41 3F A0 72 E0 03 13 AA 6D F7 FF 97 E1 07 00 32')
+        # AbsoluteMotionDetector::enable(): send_indications_during_suspend = true
+        .sig_replace('09 41 00 39 1F 15 00 B9 1F 61 00 39 1F 01 00 B9 E2 03 40 F9 2C F7 FF 97',
+                     '09 41 00 39 1F 15 00 B9 09 61 00 39 1F 01 00 B9 E2 03 40 F9 2C F7 FF 97'),
 }  # fmt: skip
 
 module = ExtractUtilsModule(
